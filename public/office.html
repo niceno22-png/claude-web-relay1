@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<title>Office Pakjaew 🏢</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/phaser/3.60.0/phaser.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0d1117;color:#e6edf3;font-family:system-ui,sans-serif;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+#topbar{display:flex;align-items:center;gap:10px;padding:7px 14px;background:#161b22;border-bottom:1px solid #30363d;flex-shrink:0;z-index:10}
+#topbar h1{font-size:14px;font-weight:700;letter-spacing:.3px}
+#gtime{font-size:13px;color:#8b949e;font-family:monospace}
+.sp{flex:1}
+#wss{font-size:11px;padding:2px 9px;border-radius:10px;background:#21262d;color:#8b949e}
+#wss.on{background:#122010;color:#3fb950}
+#main{display:flex;flex:1;overflow:hidden}
+#gc{flex:1;overflow:hidden;position:relative}
+#side{width:290px;background:#161b22;border-left:1px solid #30363d;display:flex;flex-direction:column;overflow:hidden;flex-shrink:0}
+#stabs{display:flex;border-bottom:1px solid #30363d;flex-shrink:0}
+.stab{flex:1;padding:7px;text-align:center;font-size:12px;cursor:pointer;color:#8b949e;border-bottom:2px solid transparent}
+.stab.on{color:#58a6ff;border-bottom-color:#58a6ff;background:#0d1117}
+#agentPanel{flex:1;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:5px}
+#logPanel{flex:1;overflow-y:auto;padding:8px;font-family:monospace;font-size:11px;display:none;color:#8b949e}
+.ac{background:#0d1117;border:1px solid #21262d;border-radius:7px;padding:9px;cursor:pointer;transition:border-color .2s}
+.ac:hover,.ac.sel{border-color:#58a6ff55}
+.ac.busy{border-color:#3fb95055}
+.ah{display:flex;align-items:center;gap:7px;margin-bottom:6px}
+.avatar{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;color:#fff;flex-shrink:0}
+.ai{flex:1}.an{font-size:12px;font-weight:600;line-height:1.2}.ar{font-size:10px;color:#8b949e}
+.amood{font-size:18px}
+.astat{font-size:10px;color:#8b949e;margin-bottom:5px}
+.nr{display:flex;align-items:center;gap:5px;margin-bottom:3px}
+.nl{width:50px;font-size:10px;color:#8b949e;flex-shrink:0}
+.nb{flex:1;height:5px;background:#21262d;border-radius:3px;overflow:hidden}
+.nfill{height:100%;border-radius:3px;transition:width .4s,background .4s}
+.nv{width:22px;font-size:10px;text-align:right}
+::-webkit-scrollbar{width:4px}::-webkit-scrollbar-thumb{background:#30363d;border-radius:2px}
+</style>
+</head>
+<body>
+<div id="topbar">
+  <h1>🏢 Office Pakjaew</h1>
+  <span id="gtime">Day 1 · 09:00</span>
+  <div class="sp"></div>
+  <a href="/" style="font-size:12px;color:#8b949e;text-decoration:none;margin-right:4px">← Chat</a>
+  <span id="wss">⬤ Offline</span>
+</div>
+<div id="main">
+  <div id="gc"></div>
+  <div id="side">
+    <div id="stabs">
+      <div class="stab on" id="st-a" onclick="switchTab('a')">👤 Agents</div>
+      <div class="stab" id="st-l" onclick="switchTab('l')">📋 Log</div>
+    </div>
+    <div id="agentPanel"></div>
+    <div id="logPanel"></div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════════════════════════════════
+const TILE = 32;
+const COLS = 50, ROWS = 30;
+const FW = 48, FH = 48, FRAMES = 8, DIRS = 4; // sprite sheet dimensions
+const WS_URL = location.origin.replace(/^http/, 'ws');
+const CLIENT_TOKEN = (() => {
+  let t = localStorage.getItem('ct');
+  if (!t) { t = prompt('Client Token (from Railway env):','change-this-secret'); localStorage.setItem('ct', t||'change-this-secret'); }
+  return t || 'change-this-secret';
+})();
+
+// ═══════════════════════════════════════════════════════════════
+// ROOM LAYOUT
+// ═══════════════════════════════════════════════════════════════
+const ROOMS = [
+  { id:'social',   tx:1,  ty:1,  tw:12, th:10, type:'social',   label:'☕ Social Garden',  floorHex:'#0a1612', accentHex:'#3fb950' },
+  { id:'work_a',   tx:14, ty:1,  tw:19, th:10, type:'work',     label:'💻 Work Zone A',    floorHex:'#0b1520', accentHex:'#1f6feb' },
+  { id:'meeting',  tx:34, ty:1,  tw:15, th:10, type:'meeting',  label:'🤝 Meeting Room',   floorHex:'#141008', accentHex:'#e3b341' },
+  { id:'work_b',   tx:1,  ty:12, tw:23, th:9,  type:'work',     label:'💻 Work Zone B',    floorHex:'#0b1520', accentHex:'#1f6feb' },
+  { id:'office_a', tx:25, ty:12, tw:11, th:9,  type:'private',  label:'🔒 Private A',      floorHex:'#120c1c', accentHex:'#d2a8ff' },
+  { id:'office_b', tx:37, ty:12, tw:12, th:9,  type:'private',  label:'🔒 Private B',      floorHex:'#120c1c', accentHex:'#d2a8ff' },
+  { id:'kitchen',  tx:1,  ty:22, tw:23, th:7,  type:'kitchen',  label:'🍽️ Kitchen',        floorHex:'#081410', accentHex:'#56d364' },
+  { id:'bathroom', tx:25, ty:22, tw:11, th:7,  type:'bathroom', label:'🚿 Bathroom',       floorHex:'#06101a', accentHex:'#58a6ff' },
+  { id:'library',  tx:37, ty:22, tw:12, th:7,  type:'library',  label:'📚 Library',        floorHex:'#0e0818', accentHex:'#d2a8ff' },
+];
+
+// Need restore rates per zone
+const ROOM_RESTORE = {
+  social:   { social:1.2, fun:0.5, energy:0.2 },
+  work:     { energy:0.1 },
+  meeting:  { social:0.8 },
+  kitchen:  { hunger:2.0, social:0.3 },
+  bathroom: { hygiene:2.5 },
+  library:  { fun:1.0, energy:0.4 },
+  private:  { energy:0.3, fun:0.2 },
+};
+const NEED_DECAY = { hunger:0.7, energy:0.6, social:0.8, fun:0.9, hygiene:0.4 };
+const NEED_ICONS = { hunger:'🍽️', energy:'⚡', social:'💬', fun:'🎮', hygiene:'🚿' };
+const NEED_ROOM  = { hunger:'kitchen', hygiene:'bathroom', social:'social', fun:'library', energy:'social' };
+
+// ═══════════════════════════════════════════════════════════════
+// AGENT DEFINITIONS
+// ═══════════════════════════════════════════════════════════════
+const ADEFS = [
+  { id:'mira',   name:'Mira',   role:'Chief of Staff',  dept:'👑', color:0x58a6ff, pers:{social:1.4}, home:'work_a'  },
+  { id:'kenji',  name:'Kenji',  role:'Orchestrator',    dept:'⚙️', color:0x3fb950, pers:{energy:1.3}, home:'work_a'  },
+  { id:'atlas',  name:'Atlas',  role:'Retail',          dept:'🛍️', color:0xf78166, pers:{fun:1.2},    home:'work_b'  },
+  { id:'ploy',   name:'Ploy',   role:'E-Commerce',      dept:'🛒', color:0xff9e64, pers:{hunger:1.3}, home:'work_b'  },
+  { id:'magnus', name:'Magnus', role:'Construction',    dept:'🏗️', color:0xa8885a, pers:{hunger:1.5}, home:'work_b'  },
+  { id:'aurum',  name:'Aurum',  role:'Investments',     dept:'📈', color:0xffd700, pers:{energy:1.4}, home:'office_a'},
+  { id:'indy',   name:'Indy',   role:'HR',              dept:'👥', color:0xff7b72, pers:{social:1.5}, home:'work_a'  },
+  { id:'dev',    name:'Dev',    role:'Tech/UI',         dept:'💻', color:0xd2a8ff, pers:{fun:1.4},    home:'office_b'},
+];
+
+// ═══════════════════════════════════════════════════════════════
+// UTILITIES
+// ═══════════════════════════════════════════════════════════════
+let gameAgents = [];
+let gameSeconds = 9 * 3600;
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function rnd(n) { return Math.random() * n; }
+function hexToCSS(n) { return '#' + n.toString(16).padStart(6, '0'); }
+function lighten(hex, amt) {
+  const n = parseInt(hex.replace('#',''), 16);
+  const r = clamp((n>>16)+amt,0,255), g = clamp(((n>>8)&0xff)+amt,0,255), b = clamp((n&0xff)+amt,0,255);
+  return '#' + ((r<<16)|(g<<8)|b).toString(16).padStart(6,'0');
+}
+function needColor(v) { return v > 65 ? 0x3fb950 : v > 35 ? 0xe3b341 : 0xf85149; }
+function needCSSColor(v) { return v > 65 ? '#3fb950' : v > 35 ? '#e3b341' : '#f85149'; }
+function mood(needs) {
+  const avg = Object.values(needs).reduce((a,b)=>a+b,0)/5;
+  return avg>75?'😊':avg>55?'🙂':avg>35?'😐':avg>20?'😔':'😫';
+}
+function findRoom(id) { return ROOMS.find(r=>r.id===id); }
+function roomAtPx(x, y) {
+  return ROOMS.find(r => x>=r.tx*TILE && x<=(r.tx+r.tw)*TILE && y>=r.ty*TILE && y<=(r.ty+r.th)*TILE) || null;
+}
+function roomCenter(id) {
+  const r = findRoom(id); if(!r) return {x:400,y:300};
+  return { x: (r.tx + r.tw/2)*TILE, y: (r.ty + r.th/2)*TILE };
+}
+function randomInRoom(id) {
+  const r = findRoom(id); if(!r) return {x:400,y:300};
+  return {
+    x: (r.tx+1)*TILE + rnd((r.tw-2)*TILE),
+    y: (r.ty+1)*TILE + rnd((r.th-2)*TILE)
+  };
+}
+function decideDest(needs) {
+  const lowestNeed = Object.entries(needs)
+    .filter(([k]) => k !== 'energy')
+    .sort((a,b)=>a[1]-b[1])[0];
+  if (lowestNeed[1] < 30) return NEED_ROOM[lowestNeed[0]];
+  if (needs.energy < 20)  return 'social';
+  return null;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PHASER SCENE
+// ═══════════════════════════════════════════════════════════════
+class OfficeScene extends Phaser.Scene {
+  constructor() { super('Office'); }
+
+  // ─── PRELOAD ───────────────────────────────────────────────
+  preload() {
+    // All textures generated programmatically
+    this._makeTileTextures();
+    this._makeCharTextures();
+    this._makeFurnitureTextures();
+  }
+
+  _makeTileTextures() {
+    for (const r of ROOMS) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = TILE;
+      const cx = cv.getContext('2d');
+      cx.fillStyle = r.floorHex; cx.fillRect(0,0,TILE,TILE);
+      cx.strokeStyle = 'rgba(255,255,255,0.05)'; cx.lineWidth = 1;
+      cx.beginPath(); cx.moveTo(0,0); cx.lineTo(TILE,0); cx.stroke();
+      cx.beginPath(); cx.moveTo(0,0); cx.lineTo(0,TILE); cx.stroke();
+      this.textures.addCanvas('fl_'+r.id, cv);
+    }
+    // Wall tile
+    const wc = document.createElement('canvas'); wc.width=wc.height=TILE;
+    const wx = wc.getContext('2d');
+    wx.fillStyle = '#080c10'; wx.fillRect(0,0,TILE,TILE);
+    wx.fillStyle = '#0e141a'; wx.fillRect(1,1,TILE/2-2,TILE/2-2); wx.fillRect(TILE/2+1,1,TILE/2-2,TILE/2-2);
+    wx.fillRect(1,TILE/2+1,TILE/2-2,TILE/2-2); wx.fillRect(TILE/2+1,TILE/2+1,TILE/2-2,TILE/2-2);
+    this.textures.addCanvas('wall', wc);
+  }
+
+  _makeCharTextures() {
+    for (const def of ADEFS) {
+      const cv = document.createElement('canvas');
+      cv.width = FW * FRAMES; cv.height = FH * DIRS;
+      const cx = cv.getContext('2d');
+      const col = hexToCSS(def.color);
+      const headCol = lighten(col, 50);
+      const dirs = ['down','left','right','up'];
+
+      for (let d = 0; d < DIRS; d++) {
+        for (let f = 0; f < FRAMES; f++) {
+          const ox = f * FW, oy = d * FH;
+          const phase = (f / FRAMES) * Math.PI * 2;
+          const bob = Math.sin(phase) * 2;
+          const legL = Math.sin(phase) * 5;
+          const legR = -Math.sin(phase) * 5;
+          const armS = Math.sin(phase) * 4;
+          const cx0 = ox + FW/2, cy0 = oy + FH/2 + bob;
+
+          // Shadow
+          cx.fillStyle = 'rgba(0,0,0,0.25)';
+          cx.beginPath(); cx.ellipse(cx0, oy+FH-5, 9, 4, 0, 0, Math.PI*2); cx.fill();
+
+          // Legs
+          cx.fillStyle = col;
+          if (d < 3) {
+            cx.fillRect(cx0-8+legL, cy0+6, 6, 9);
+            cx.fillRect(cx0+2+legR, cy0+6, 6, 9);
+          } else {
+            cx.fillRect(cx0-8, cy0+6, 6, 9);
+            cx.fillRect(cx0+2, cy0+6, 6, 9);
+          }
+
+          // Body
+          cx.fillStyle = col;
+          cx.beginPath(); cx.ellipse(cx0, cy0, 10, 12, 0, 0, Math.PI*2); cx.fill();
+
+          // Arms
+          cx.fillStyle = lighten(col, 20);
+          if (d === 0 || d === 3) {
+            cx.fillRect(cx0-18, cy0-5+armS, 7, 9);
+            cx.fillRect(cx0+11, cy0-5-armS, 7, 9);
+          } else if (d === 1) {
+            cx.fillRect(cx0-6, cy0-6+armS, 7, 9);
+          } else {
+            cx.fillRect(cx0-1, cy0-6-armS, 7, 9);
+          }
+
+          // Head
+          cx.fillStyle = headCol;
+          const headY = cy0 - 17;
+          cx.beginPath(); cx.arc(cx0, headY, 10, 0, Math.PI*2); cx.fill();
+
+          // Eyes
+          cx.fillStyle = '#0d1117';
+          if (d === 0) {
+            cx.beginPath(); cx.arc(cx0-3.5, headY, 2, 0, Math.PI*2); cx.fill();
+            cx.beginPath(); cx.arc(cx0+3.5, headY, 2, 0, Math.PI*2); cx.fill();
+          } else if (d === 1) {
+            cx.beginPath(); cx.arc(cx0-4, headY, 2, 0, Math.PI*2); cx.fill();
+          } else if (d === 2) {
+            cx.beginPath(); cx.arc(cx0+4, headY, 2, 0, Math.PI*2); cx.fill();
+          }
+
+          // Initial letter
+          cx.fillStyle = 'rgba(255,255,255,0.92)';
+          cx.font = 'bold 8px system-ui'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+          cx.fillText(def.name[0], cx0, headY);
+        }
+      }
+
+      // Add texture and frame data
+      this.textures.addCanvas('char_'+def.id, cv);
+      const tex = this.textures.get('char_'+def.id);
+      for (let d = 0; d < DIRS; d++) {
+        for (let f = 0; f < FRAMES; f++) {
+          tex.add(d*FRAMES+f, 0, f*FW, d*FH, FW, FH);
+        }
+      }
+    }
+  }
+
+  _makeFurnitureTextures() {
+    const make = (key, w, h, fn) => {
+      const cv = document.createElement('canvas'); cv.width=w; cv.height=h;
+      fn(cv.getContext('2d'), w, h);
+      this.textures.addCanvas(key, cv);
+    };
+    // Desk (2×1 tiles)
+    make('desk', TILE*2, TILE, (cx,w,h)=>{
+      cx.fillStyle='#3d2b1f'; cx.fillRect(0,6,w,h-6);
+      cx.fillStyle='#251510'; cx.fillRect(0,6,w,5);
+      cx.fillStyle='#1a2634'; cx.fillRect(6,11,w-8,h-17);
+      cx.fillStyle='#2a4a30'; cx.fillRect(8,12,16,h-19);
+      cx.fillStyle='#fff'; cx.fillRect(10,14,3,4); cx.globalAlpha=.4;
+      cx.fillStyle='#58a6ff'; cx.fillRect(14,13,12,8); cx.globalAlpha=1;
+    });
+    // Chair
+    make('chair', TILE, TILE, (cx,w,h)=>{
+      cx.fillStyle='#1e2d4a'; cx.fillRect(4,h/2,w-8,h/2-4);
+      cx.fillStyle='#2a3d60'; cx.fillRect(6,6,w-12,h/2-2);
+      cx.fillStyle='#141d30'; cx.fillRect(4,h/2,4,h/2-4); cx.fillRect(w-8,h/2,4,h/2-4);
+    });
+    // Plant
+    make('plant', TILE, TILE, (cx,w,h)=>{
+      cx.fillStyle='#3d2b1f'; cx.fillRect(w/2-5,h-10,10,10);
+      cx.fillStyle='#1a4a20'; cx.beginPath(); cx.arc(w/2,h/2,11,0,Math.PI*2); cx.fill();
+      cx.fillStyle='#3fb950'; cx.beginPath(); cx.arc(w/2-3,h/2-2,8,0,Math.PI*2); cx.fill();
+      cx.fillStyle='#56d364'; cx.beginPath(); cx.arc(w/2+3,h/2-3,7,0,Math.PI*2); cx.fill();
+    });
+    // Bookshelf
+    make('book', TILE, TILE, (cx,w,h)=>{
+      cx.fillStyle='#2a1a10'; cx.fillRect(0,0,w,h);
+      const cols=['#f85149','#3fb950','#58a6ff','#d2a8ff','#e3b341','#ff9e64'];
+      for(let i=0;i<6;i++){cx.fillStyle=cols[i];cx.fillRect(2+i*5,3,4,h-6);}
+      cx.strokeStyle='#1a0a05'; cx.lineWidth=1;
+      cx.beginPath(); cx.moveTo(0,h/2); cx.lineTo(w,h/2); cx.stroke();
+    });
+    // Round table
+    make('ctable', TILE, TILE, (cx,w,h)=>{
+      cx.fillStyle='#5a3f25'; cx.beginPath(); cx.arc(w/2,h/2,w/2-3,0,Math.PI*2); cx.fill();
+      cx.fillStyle='#3d2a18'; cx.beginPath(); cx.arc(w/2,h/2,w/2-8,0,Math.PI*2); cx.fill();
+    });
+    // Sofa (2×1)
+    make('sofa', TILE*2, TILE, (cx,w,h)=>{
+      cx.fillStyle='#1e2d4a'; cx.fillRect(0,h/3,w,h*2/3);
+      cx.fillStyle='#263a5a'; cx.fillRect(0,h/3,w,h/4);
+      cx.fillStyle='#1a2540'; cx.fillRect(0,h/3,8,h*2/3); cx.fillRect(w-8,h/3,8,h*2/3);
+      cx.fillStyle='#2a4060'; cx.fillRect(6,h/3+h/4,w-12,h/3);
+    });
+    // Meeting table (big, 3×1)
+    make('mtable', TILE*3, TILE, (cx,w,h)=>{
+      cx.fillStyle='#5a3f25'; cx.fillRect(0,4,w,h-8);
+      cx.fillStyle='#3d2a18'; cx.fillRect(2,8,w-4,h-16);
+      cx.fillStyle='rgba(255,255,255,0.05)'; cx.fillRect(4,10,w-8,8);
+    });
+    // Toilet
+    make('toilet', TILE, TILE, (cx,w,h)=>{
+      cx.fillStyle='#c8d8e8'; cx.fillRect(4,2,w-8,10);
+      cx.fillStyle='#ddeeff'; cx.beginPath(); cx.ellipse(w/2,h*0.65,w/2-4,h/2-8,0,0,Math.PI*2); cx.fill();
+      cx.fillStyle='#b8c8d8'; cx.beginPath(); cx.ellipse(w/2,h*0.65,w/2-8,h/2-12,0,0,Math.PI*2); cx.fill();
+    });
+    // Counter
+    make('counter', TILE, TILE, (cx,w,h)=>{
+      cx.fillStyle='#3d2b1f'; cx.fillRect(0,0,w,h);
+      cx.fillStyle='#c0c0c0'; cx.fillRect(2,2,w-4,h-6);
+      cx.fillStyle='#808080'; cx.beginPath(); cx.arc(w/2,h/2,5,0,Math.PI*2); cx.fill();
+    });
+  }
+
+  // ─── CREATE ────────────────────────────────────────────────
+  create() {
+    this._buildMap();
+    this._buildFurniture();
+    this._createAgents();
+    this._setupCamera();
+    this._setupWebSocket();
+    // Periodic random chat
+    this.time.addEvent({ delay:15000, loop:true, callback:()=>{
+      const a = gameAgents[Math.floor(Math.random()*gameAgents.length)];
+      const lines = ['deadline วันนี้นะ! 🔥','PR ใหม่ review หน่อย 👀','deploy สำเร็จแล้ว 🎉','กาแฟหมดแล้วววว ☕','ประชุมอีกแล้ว 😮‍💨','commit แล้วนะ ✅','bug ไหนนะ 🐛','server ล่มอีกแล้ว 💀'];
+      a.say(lines[Math.floor(Math.random()*lines.length)]);
+    }});
+  }
+
+  _buildMap() {
+    // Background
+    this.add.rectangle(COLS*TILE/2, ROWS*TILE/2, COLS*TILE, ROWS*TILE, 0x060a0e);
+    const gfx = this.add.graphics();
+
+    for (const r of ROOMS) {
+      const px=r.tx*TILE, py=r.ty*TILE, pw=r.tw*TILE, ph=r.th*TILE;
+      // Floor tiles
+      for (let ty=0; ty<r.th; ty++) for (let tx=0; tx<r.tw; tx++)
+        this.add.image(px+tx*TILE+TILE/2, py+ty*TILE+TILE/2, 'fl_'+r.id).setDepth(0);
+
+      const ac = Phaser.Display.Color.HexStringToColor(r.accentHex).color;
+      // Accent top border
+      gfx.lineStyle(3, ac, 0.85);
+      gfx.lineBetween(px, py, px+pw, py);
+      // Faint walls
+      gfx.lineStyle(1, ac, 0.2);
+      gfx.strokeRect(px, py, pw, ph);
+      // Label
+      this.add.text(px+8, py+7, r.label, { fontSize:'11px', color:r.accentHex, alpha:0.9, stroke:'#0d1117', strokeThickness:3 }).setDepth(1);
+    }
+    gfx.setDepth(1);
+  }
+
+  _buildFurniture() {
+    const place = (key, tx, ty, depth=2) =>
+      this.add.image(tx*TILE+TILE/2, ty*TILE+TILE/2, key).setDepth(depth);
+
+    // Social zone: plants + sofa + tables
+    place('plant',2,3); place('plant',2,8); place('plant',11,3); place('plant',11,8);
+    place('sofa',4,4); place('sofa',4,7);
+    place('ctable',8,5); place('ctable',8,8);
+
+    // Work A: desks 3 rows × 4 desks
+    [[15,2],[17,2],[19,2],[21,2],
+     [15,5],[17,5],[19,5],[21,5],
+     [15,8],[17,8],[19,8],[21,8]].forEach(([x,y])=>{
+       this.add.image(x*TILE+TILE, y*TILE+TILE/2,'desk').setDepth(2);
+       place('chair',x,y+1);
+     });
+
+    // Work B: desks
+    [[2,13],[4,13],[6,13],[8,13],[10,13],[12,13],[14,13],[16,13],[18,13],[20,13],
+     [2,17],[4,17],[6,17],[8,17],[10,17],[12,17],[14,17],[16,17],[18,17],[20,17]].forEach(([x,y])=>{
+       this.add.image(x*TILE+TILE, y*TILE+TILE/2,'desk').setDepth(2);
+       place('chair',x,y+1);
+     });
+
+    // Meeting room: long table + chairs
+    for (let x=35; x<=47; x+=3)
+      this.add.image(x*TILE+TILE*1.5, 5*TILE+TILE/2,'mtable').setDepth(2);
+    for (let x=35; x<=47; x+=2) { place('chair',x,3); place('chair',x,8); }
+
+    // Private offices
+    place('desk',26,13); place('chair',26,14);
+    place('desk',28,13); place('chair',28,14);
+    place('desk',38,13); place('chair',38,14);
+    place('desk',40,13); place('chair',40,14);
+    place('book',35,12); place('book',36,12);
+    place('book',48,12); place('book',49,12);
+
+    // Kitchen counters
+    for(let x=2;x<=11;x++) place('counter',x,22);
+    place('ctable',14,23); place('ctable',14,26);
+    place('ctable',17,23); place('ctable',17,26);
+    place('ctable',20,23); place('ctable',20,26);
+
+    // Bathroom
+    for(let x=26;x<=34;x+=2) place('toilet',x,23);
+    for(let x=26;x<=34;x+=2) place('toilet',x,26);
+
+    // Library bookshelves
+    for(let x=38;x<=48;x++) place('book',x,22);
+    for(let x=38;x<=48;x++) place('book',x,23);
+    place('ctable',42,25); place('ctable',45,25);
+    place('sofa',39,26); place('sofa',46,26);
+  }
+
+  _createAgents() {
+    for (const def of ADEFS) {
+      const pos = randomInRoom(def.home);
+      const a = new Agent(this, def, pos.x, pos.y);
+      gameAgents.push(a);
+    }
+    updatePanel();
+  }
+
+  _setupCamera() {
+    const mapW = COLS*TILE, mapH = ROWS*TILE;
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, mapW, mapH);
+    cam.centerOn(mapW/2, mapH*0.45);
+    cam.setZoom(0.88);
+    let dragging = false, lastX = 0, lastY = 0;
+    this.input.on('pointerdown', p => { dragging=true; lastX=p.x; lastY=p.y; });
+    this.input.on('pointerup',   () => { dragging=false; });
+    this.input.on('pointermove', p => {
+      if(!dragging) return;
+      cam.scrollX -= (p.x-lastX)/cam.zoom;
+      cam.scrollY -= (p.y-lastY)/cam.zoom;
+      lastX=p.x; lastY=p.y;
+    });
+    this.input.on('wheel', (_p,_o,_dx,dy) => { cam.zoom = clamp(cam.zoom-dy*0.001,0.4,2.0); });
+  }
+
+  _setupWebSocket() {
+    const connect = () => {
+      try {
+        const ws = new WebSocket(WS_URL);
+        ws.onopen = () => ws.send(JSON.stringify({ type:'auth', token:CLIENT_TOKEN, role:'client' }));
+        ws.onmessage = e => {
+          const m = JSON.parse(e.data);
+          if (m.type==='hook') handleHook(m);
+          if (m.type==='agent_status'||m.type==='init') setWSStatus(m.connected||m.agentConnected);
+        };
+        ws.onclose = () => { setWSStatus(false); setTimeout(connect, 5000); };
+        ws.onerror = () => {};
+      } catch(_) {}
+    };
+    connect();
+  }
+
+  // ─── UPDATE ────────────────────────────────────────────────
+  update(time, dt) {
+    gameSeconds += 60 * dt / 1000; // 1 min game time per real second
+    if (gameSeconds >= 86400) gameSeconds -= 86400;
+    const h = Math.floor(gameSeconds/3600), m = Math.floor((gameSeconds%3600)/60);
+    document.getElementById('gtime').textContent = `Day 1 · ${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+
+    for (const a of gameAgents) a.update(dt);
+
+    if (Math.floor(time/1000) % 2 === 0 && Math.floor(time % 1000) < 20) updatePanel();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// AGENT CLASS
+// ═══════════════════════════════════════════════════════════════
+class Agent {
+  constructor(scene, def, x, y) {
+    this.scene = scene;
+    Object.assign(this, def); // id,name,role,dept,color,pers,home
+    this.needs = {
+      hunger:  65+rnd(30),
+      energy:  60+rnd(35),
+      social:  50+rnd(40),
+      fun:     45+rnd(45),
+      hygiene: 80+rnd(18),
+    };
+    this.state    = 'WORKING';
+    this.targetX  = x;
+    this.targetY  = y;
+    this.targetRoom = this.home;
+    this.hookOverride = null;
+    this.idleTimer  = rnd(3000) + 500;
+    this.faceDir    = 0; // 0=down 1=left 2=right 3=up
+    this.walking    = false;
+
+    const colCSS = hexToCSS(this.color);
+
+    // Sprite
+    this.sprite = scene.add.sprite(x, y, 'char_'+this.id, 0)
+      .setOrigin(0.5, 0.85).setDepth(y);
+
+    // Create walk/idle animations
+    const dirs = ['down','left','right','up'];
+    dirs.forEach((dir, di) => {
+      const frames = Array.from({length:FRAMES}, (_,f) => ({ key:'char_'+this.id, frame:di*FRAMES+f }));
+      scene.anims.create({ key:`${this.id}_walk_${dir}`, frames, frameRate:9, repeat:-1 });
+      scene.anims.create({ key:`${this.id}_idle_${dir}`, frames:[frames[0]], frameRate:1, repeat:-1 });
+    });
+    this.sprite.play(`${this.id}_idle_down`);
+
+    // Name label
+    this.nameLabel = scene.add.text(x, y-42, this.name, {
+      fontSize:'10px', color:colCSS, stroke:'#0d1117', strokeThickness:3
+    }).setOrigin(0.5,1).setDepth(y+1);
+
+    // Speech bubble graphics + text
+    this.bGfx  = scene.add.graphics().setDepth(1000);
+    this.bText = scene.add.text(0, 0, '', {
+      fontSize:'11px', color:'#e6edf3', stroke:'#0d1117', strokeThickness:3,
+      wordWrap:{width:170}, align:'center'
+    }).setOrigin(0.5,1).setDepth(1001);
+    this.bubbleUntil = 0;
+
+    // State label under name
+    this.stateLabel = scene.add.text(x, y-30, '', {
+      fontSize:'9px', color:'#8b949e', stroke:'#0d1117', strokeThickness:2
+    }).setOrigin(0.5,1).setDepth(y+1);
+  }
+
+  get px() { return this.sprite.x; }
+  get py() { return this.sprite.y; }
+
+  update(dt) {
+    // ─── Decay needs ───
+    for (const [k, rate] of Object.entries(NEED_DECAY)) {
+      const mult = (this.pers||{})[k] || 1;
+      this.needs[k] = clamp(this.needs[k] - rate * mult * dt / 60000, 0, 100);
+    }
+
+    // ─── Restore needs in current room ───
+    const curRoom = roomAtPx(this.px, this.py);
+    if (curRoom) {
+      const restore = ROOM_RESTORE[curRoom.type] || {};
+      for (const [k, rate] of Object.entries(restore))
+        this.needs[k] = clamp(this.needs[k] + rate * dt / 1000, 0, 100);
+    }
+
+    // ─── Move toward target ───
+    const dx = this.targetX - this.px;
+    const dy = this.targetY - this.py;
+    const dist = Math.hypot(dx, dy);
+    const speed = 70;
+
+    if (dist > 4) {
+      this.sprite.x += dx/dist * speed * dt/1000;
+      this.sprite.y += dy/dist * speed * dt/1000;
+      if (Math.abs(dx) > Math.abs(dy)) this.faceDir = dx > 0 ? 2 : 1;
+      else this.faceDir = dy > 0 ? 0 : 3;
+      const dirs=['down','left','right','up'];
+      this.sprite.play(`${this.id}_walk_${dirs[this.faceDir]}`, true);
+      this.walking = true;
+      this.state = 'MOVING';
+    } else {
+      if (this.walking) {
+        this.walking = false;
+        const dirs=['down','left','right','up'];
+        this.sprite.play(`${this.id}_idle_${dirs[this.faceDir]}`, true);
+        if (curRoom) this.state = this._stateForRoom(curRoom.type);
+        else this.state = 'IDLE';
+      }
+    }
+
+    // ─── Update positions ───
+    const sx = this.sprite.x, sy = this.sprite.y;
+    this.sprite.setDepth(sy);
+    this.nameLabel.setPosition(sx, sy-44).setDepth(sy+1);
+    this.stateLabel.setPosition(sx, sy-31).setDepth(sy+1);
+    this.stateLabel.setText(this.state);
+
+    // ─── Speech bubble ───
+    const now = Date.now();
+    if (now < this.bubbleUntil && this.bText.text) {
+      this.bGfx.setVisible(true); this.bText.setVisible(true);
+      this.bText.setPosition(sx, sy-52);
+      this.bGfx.clear();
+      const bw = this.bText.width+16, bh = this.bText.height+12;
+      this.bGfx.fillStyle(0x161b22, 0.96);
+      this.bGfx.fillRoundedRect(sx-bw/2, sy-52-bh, bw, bh, 7);
+      this.bGfx.lineStyle(1.5, this.color, 0.7);
+      this.bGfx.strokeRoundedRect(sx-bw/2, sy-52-bh, bw, bh, 7);
+      // Tail
+      this.bGfx.fillStyle(0x161b22, 0.96);
+      this.bGfx.fillTriangle(sx-5, sy-52-1, sx+5, sy-52-1, sx, sy-48);
+    } else {
+      this.bGfx.setVisible(false); this.bText.setVisible(false);
+    }
+
+    // ─── Decision timer ───
+    this.idleTimer -= dt;
+    if (this.idleTimer <= 0 && dist < 5) {
+      this.idleTimer = 2000 + rnd(4000);
+      this._decide();
+    }
+  }
+
+  _decide() {
+    if (this.hookOverride) {
+      if (this.targetRoom !== this.home) this._goTo(this.home);
+      return;
+    }
+    const dest = decideDest(this.needs);
+    if (dest && dest !== this.targetRoom) {
+      this._goTo(dest);
+      const msgs = {
+        kitchen:  '🍽️ หิวแล้ว!',
+        bathroom: '🚿 ขอตัวก่อนนะ',
+        social:   '☕ ไปคุยเล่นหน่อย',
+        library:  '📚 พักสมองหน่อย',
+      };
+      this.say(msgs[dest] || '...');
+    } else if (!dest && this.targetRoom !== this.home) {
+      this._goTo(this.home);
+      this.say('💻 กลับมาทำงาน!');
+    } else {
+      // Small random wander within current room
+      const pos = randomInRoom(this.targetRoom || this.home);
+      this.targetX = pos.x; this.targetY = pos.y;
+    }
+  }
+
+  _goTo(roomId) {
+    this.targetRoom = roomId;
+    const pos = randomInRoom(roomId);
+    this.targetX = pos.x; this.targetY = pos.y;
+  }
+
+  _stateForRoom(type) {
+    return { work:'WORKING', meeting:'IN MEETING', social:'SOCIALIZING', kitchen:'EATING',
+             bathroom:'BATHROOM', library:'READING', private:'FOCUSED' }[type] || 'IDLE';
+  }
+
+  say(msg, duration=4500) {
+    this.bText.setText(msg);
+    this.bubbleUntil = Date.now() + duration;
+    addLog(this.name, msg);
+  }
+
+  getMood() { return mood(this.needs); }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// UI HELPERS
+// ═══════════════════════════════════════════════════════════════
+function setWSStatus(on) {
+  const el = document.getElementById('wss');
+  el.textContent = on ? '⬤ Claude Online' : '⬤ Offline';
+  el.className = on ? 'on' : '';
+}
+
+function handleHook(msg) {
+  const a = gameAgents.find(x => x.id===msg.agentId || x.id===msg.agent);
+  if (!a) return;
+  if (msg.event === 'tool_start') {
+    a.hookOverride = msg.tool;
+    a._goTo(a.home);
+    a.say(`🪝 ${msg.tool}…`);
+    a.state = 'WORKING (hook)';
+  } else if (msg.event === 'tool_end') {
+    a.hookOverride = null;
+  }
+  addLog(msg.agentId || '?', `[hook] ${msg.event}: ${msg.tool||''}`);
+}
+
+const logItems = [];
+function addLog(name, msg) {
+  const now = new Date();
+  const ts = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+  logItems.unshift({ ts, name, msg });
+  if (logItems.length > 300) logItems.pop();
+  const el = document.getElementById('logPanel');
+  if (el.style.display !== 'none') renderLog();
+}
+function renderLog() {
+  document.getElementById('logPanel').innerHTML = logItems.slice(0,120)
+    .map(l=>`<div style="padding:2px 0;border-bottom:1px solid #21262d20"><span style="color:#484f58">[${l.ts}]</span> <span style="color:#58a6ff">${l.name}</span>: ${l.msg}</div>`)
+    .join('');
+}
+
+function switchTab(t) {
+  document.getElementById('agentPanel').style.display = t==='a' ? '' : 'none';
+  document.getElementById('logPanel').style.display   = t==='l' ? '' : 'none';
+  document.getElementById('st-a').className = 'stab'+(t==='a'?' on':'');
+  document.getElementById('st-l').className = 'stab'+(t==='l'?' on':'');
+  if (t==='l') renderLog();
+}
+
+function updatePanel() {
+  document.getElementById('agentPanel').innerHTML = gameAgents.map(a => {
+    const col = hexToCSS(a.color);
+    const needsHTML = ['hunger','energy','social','fun','hygiene'].map(k => {
+      const v = Math.round(a.needs[k]);
+      return `<div class="nr">
+        <span class="nl">${NEED_ICONS[k]} ${k}</span>
+        <div class="nb"><div class="nfill" style="width:${v}%;background:${needCSSColor(v)}"></div></div>
+        <span class="nv" style="color:${needCSSColor(v)}">${v}</span>
+      </div>`;
+    }).join('');
+    return `<div class="ac${a.hookOverride?' busy':''}" title="${a.name} - ${a.role}">
+      <div class="ah">
+        <div class="avatar" style="background:${col}">${a.name[0]}</div>
+        <div class="ai">
+          <div class="an">${a.name} <span style="color:#8b949e;font-size:10px">${a.dept}</span></div>
+          <div class="ar">${a.role}</div>
+        </div>
+        <div class="amood">${a.getMood()}</div>
+      </div>
+      <div class="astat">${a.state}${a.hookOverride?' · 🪝 '+a.hookOverride:''}</div>
+      ${needsHTML}
+    </div>`;
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// BOOT
+// ═══════════════════════════════════════════════════════════════
+const gameW = window.innerWidth - 290;
+const gameH = window.innerHeight - 41;
+
+new Phaser.Game({
+  type:   Phaser.AUTO,
+  parent: 'gc',
+  width:  gameW,
+  height: gameH,
+  backgroundColor: '#0d1117',
+  scene:  [OfficeScene],
+  scale: {
+    mode:   Phaser.Scale.NONE,
+    width:  gameW,
+    height: gameH,
+  }
+});
+</script>
+</body>
+</html>
