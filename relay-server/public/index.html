@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Web</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
+<style>
+  :root {
+    --bg: #0d1117;
+    --bg2: #161b22;
+    --bg3: #21262d;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text2: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --red: #f85149;
+    --user-bg: #1f6feb;
+    --ai-bg: #21262d;
+    --tool-bg: #161b22;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --mono: 'Cascadia Code', 'Fira Code', Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); height: 100vh; display: flex; overflow: hidden; }
+
+  /* ── Sidebar ── */
+  #sidebar {
+    width: 240px; min-width: 240px; background: var(--bg2); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  #sidebar-header { padding: 16px 12px 8px; border-bottom: 1px solid var(--border); }
+  #sidebar-header h2 { font-size: 13px; color: var(--text2); text-transform: uppercase; letter-spacing: .8px; }
+  #agent-status { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 8px; }
+  #status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); flex-shrink: 0; }
+  #status-dot.connected { background: var(--green); }
+  #new-session-btn {
+    margin: 10px 12px; padding: 8px; background: var(--bg3); border: 1px solid var(--border);
+    color: var(--text); border-radius: 6px; cursor: pointer; font-size: 13px; text-align: left;
+    transition: background .15s;
+  }
+  #new-session-btn:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+  #sessions-list { flex: 1; overflow-y: auto; padding: 4px 8px; }
+  .session-item {
+    padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 12px;
+    color: var(--text2); margin-bottom: 2px; transition: background .1s; border: 1px solid transparent;
+  }
+  .session-item:hover { background: var(--bg3); }
+  .session-item.active { background: var(--bg3); border-color: var(--border); color: var(--text); }
+  .session-item .s-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .session-item .s-meta { font-size: 11px; color: var(--text2); margin-top: 2px; }
+
+  /* ── Main ── */
+  #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ── Topbar ── */
+  #topbar {
+    padding: 10px 16px; border-bottom: 1px solid var(--border); display: flex;
+    align-items: center; gap: 12px; background: var(--bg2);
+  }
+  #topbar h1 { font-size: 15px; font-weight: 600; flex: 1; }
+  .tab-btn {
+    padding: 5px 14px; border-radius: 6px; border: 1px solid var(--border);
+    background: transparent; color: var(--text2); cursor: pointer; font-size: 13px; transition: all .15s;
+  }
+  .tab-btn.active { background: var(--bg3); color: var(--text); border-color: var(--accent); }
+
+  /* ── Chat ── */
+  #chat-view { flex: 1; overflow-y: auto; padding: 20px 16px; display: flex; flex-direction: column; gap: 16px; }
+  .msg { display: flex; gap: 10px; max-width: 100%; }
+  .msg.user { flex-direction: row-reverse; }
+  .avatar {
+    width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700;
+  }
+  .msg.user .avatar { background: var(--user-bg); color: #fff; }
+  .msg.assistant .avatar { background: var(--bg3); color: var(--accent); border: 1px solid var(--border); }
+  .bubble {
+    max-width: calc(100% - 50px); padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.6;
+    word-break: break-word;
+  }
+  .msg.user .bubble { background: var(--user-bg); color: #fff; border-radius: 12px 4px 12px 12px; }
+  .msg.assistant .bubble { background: var(--ai-bg); border: 1px solid var(--border); border-radius: 4px 12px 12px 12px; }
+  .bubble p { margin: 0 0 8px; } .bubble p:last-child { margin-bottom: 0; }
+  .bubble pre { background: var(--bg); padding: 10px; border-radius: 6px; overflow-x: auto; margin: 8px 0; font-size: 12px; }
+  .bubble code { font-family: var(--mono); font-size: 12px; }
+  .bubble :not(pre) > code { background: var(--bg); padding: 2px 5px; border-radius: 4px; }
+  .bubble h1,.bubble h2,.bubble h3 { margin: 8px 0 4px; }
+  .bubble ul,.bubble ol { padding-left: 20px; margin: 4px 0; }
+  .tool-indicator { font-size: 12px; color: var(--text2); padding: 4px 10px; background: var(--tool-bg); border-radius: 4px; border: 1px solid var(--border); display: inline-block; margin: 4px 0; }
+  .typing-dot { display: inline-block; animation: blink 1s infinite; }
+  @keyframes blink { 0%,100%{opacity:.2} 50%{opacity:1} }
+  .cost-tag { font-size: 11px; color: var(--text2); margin-top: 6px; }
+
+  /* ── Terminal ── */
+  #terminal-view {
+    flex: 1; overflow-y: auto; padding: 12px 16px;
+    font-family: var(--mono); font-size: 12px; line-height: 1.5; display: none;
+  }
+  .t-line { white-space: pre-wrap; word-break: break-all; padding: 1px 0; }
+  .t-line.t-system { color: #79c0ff; }
+  .t-line.t-assistant { color: var(--green); }
+  .t-line.t-tool { color: #d2a8ff; }
+  .t-line.t-result { color: var(--accent); }
+  .t-line.t-error { color: var(--red); }
+  .t-line.t-other { color: var(--text2); }
+  .t-sep { border-top: 1px solid var(--border); margin: 6px 0; }
+
+  /* ── Input ── */
+  #input-area {
+    padding: 12px 16px; border-top: 1px solid var(--border); background: var(--bg2);
+    display: flex; gap: 10px; align-items: flex-end;
+  }
+  #msg-input {
+    flex: 1; background: var(--bg3); border: 1px solid var(--border); color: var(--text);
+    border-radius: 8px; padding: 10px 14px; font-size: 14px; font-family: var(--font);
+    resize: none; max-height: 160px; line-height: 1.5; outline: none; transition: border-color .15s;
+  }
+  #msg-input:focus { border-color: var(--accent); }
+  #send-btn {
+    padding: 10px 18px; background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    cursor: pointer; font-size: 14px; font-weight: 600; transition: background .15s; white-space: nowrap;
+  }
+  #send-btn:hover { background: #79b8ff; }
+  #send-btn:disabled { background: var(--bg3); color: var(--text2); cursor: not-allowed; }
+  #char-hint { font-size: 11px; color: var(--text2); padding-bottom: 2px; }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- ── SIDEBAR ── -->
+<div id="sidebar">
+  <div id="sidebar-header">
+    <h2>Claude Web</h2>
+    <div id="agent-status">
+      <div id="status-dot"></div>
+      <span id="status-text">ไม่ได้เชื่อมต่อ</span>
+    </div>
+  </div>
+  <button id="new-session-btn">＋ New Session</button>
+  <div id="sessions-list"></div>
+</div>
+
+<!-- ── MAIN ── -->
+<div id="main">
+  <div id="topbar">
+    <h1 id="session-title">เลือก Session หรือสร้างใหม่</h1>
+    <button class="tab-btn active" id="tab-chat" onclick="switchTab('chat')">💬 Chat</button>
+    <button class="tab-btn" id="tab-terminal" onclick="switchTab('terminal')">⌨️ Terminal</button>
+  </div>
+
+  <div id="chat-view"></div>
+  <div id="terminal-view"></div>
+
+  <div id="input-area">
+    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
+      <textarea id="msg-input" rows="1" placeholder="พิมพ์คำสั่ง... (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)"></textarea>
+    </div>
+    <button id="send-btn" onclick="sendMessage()">ส่ง ↵</button>
+  </div>
+</div>
+
+<script>
+// ── Config ─────────────────────────────────────────────────────────────────
+const WS_URL = location.origin.replace(/^http/, 'ws');
+const CLIENT_TOKEN = localStorage.getItem('clientToken') || promptToken();
+
+function promptToken() {
+  const t = prompt('กรุณาใส่ Client Token:');
+  if (t) localStorage.setItem('clientToken', t);
+  return t || '';
+}
+
+// ── State ───────────────────────────────────────────────────────────────────
+let ws, currentSessionId = null, isStreaming = false;
+let sessions = {};           // id → { title, messages }
+let streamBuf = '';          // accumulate streaming text
+let currentMsgEl = null;     // the assistant bubble being built
+
+// ── WebSocket ────────────────────────────────────────────────────────────────
+function connect() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: 'auth', token: CLIENT_TOKEN, role: 'client' }));
+  };
+  ws.onclose = () => {
+    setAgentStatus(false);
+    setTimeout(connect, 3000);
+  };
+  ws.onerror = () => {};
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    handleMessage(msg);
+  };
+}
+
+function handleMessage(msg) {
+  switch (msg.type) {
+    case 'init':
+      setAgentStatus(msg.agentConnected);
+      msg.sessions.forEach(s => { sessions[s.id] = sessions[s.id] || { title: s.title, messages: [] }; });
+      renderSessionList(msg.sessions);
+      break;
+    case 'agent_status':
+      setAgentStatus(msg.connected);
+      break;
+    case 'sessions':
+      msg.sessions.forEach(s => { if (!sessions[s.id]) sessions[s.id] = { title: s.title, messages: [] }; });
+      renderSessionList(msg.sessions);
+      break;
+    case 'session_created':
+      currentSessionId = msg.sessionId;
+      if (!sessions[msg.sessionId]) sessions[msg.sessionId] = { title: null, messages: [] };
+      break;
+    case 'stream':
+      handleStream(msg);
+      break;
+    case 'raw':
+      appendTerminal(msg.line);
+      break;
+    case 'done':
+      handleDone(msg);
+      break;
+    case 'error':
+      appendError(msg.message || 'เกิดข้อผิดพลาด');
+      setStreaming(false);
+      break;
+  }
+}
+
+// ── Stream handling ──────────────────────────────────────────────────────────
+function handleStream(msg) {
+  if (!isStreaming) setStreaming(true);
+
+  if (!currentMsgEl) {
+    currentMsgEl = createBubble('assistant', '');
+    streamBuf = '';
+  }
+
+  if (msg.isToolUse) {
+    // render tool indicator
+    const div = document.createElement('div');
+    div.className = 'tool-indicator';
+    div.textContent = msg.text.trim();
+    currentMsgEl.appendChild(div);
+    return;
+  }
+
+  if (msg.text) {
+    streamBuf += msg.text;
+    // live-render markdown
+    currentMsgEl.innerHTML = marked.parse(streamBuf);
+  }
+
+  scrollChat();
+}
+
+function handleDone(msg) {
+  if (msg.sessionId) currentSessionId = msg.sessionId;
+
+  // Add cost tag
+  if (currentMsgEl && msg.cost) {
+    const tag = document.createElement('div');
+    tag.className = 'cost-tag';
+    tag.textContent = `$${msg.cost.toFixed(5)}`;
+    currentMsgEl.parentElement.appendChild(tag);
+  }
+
+  currentMsgEl = null; streamBuf = '';
+  setStreaming(false);
+  scrollChat();
+
+  // store in local session
+  if (currentSessionId && sessions[currentSessionId]) {
+    sessions[currentSessionId].messages.push({ role: 'assistant', content: msg.content });
+  }
+}
+
+// ── Send ─────────────────────────────────────────────────────────────────────
+function sendMessage() {
+  const input = document.getElementById('msg-input');
+  const text = input.value.trim();
+  if (!text || isStreaming) return;
+
+  // Show user bubble
+  createBubble('user', text);
+  input.value = ''; autoResize(input);
+
+  // Store locally
+  if (!currentSessionId) {
+    // Will be set when session_created arrives
+  } else if (sessions[currentSessionId]) {
+    sessions[currentSessionId].messages.push({ role: 'user', content: text });
+    if (!sessions[currentSessionId].title) {
+      sessions[currentSessionId].title = text.slice(0, 40) + (text.length > 40 ? '…' : '');
+      document.getElementById('session-title').textContent = sessions[currentSessionId].title;
+    }
+  }
+
+  ws.send(JSON.stringify({ type: 'send', sessionId: currentSessionId, content: text }));
+  setStreaming(true);
+
+  // Add streaming indicator
+  currentMsgEl = createBubble('assistant', '<span class="typing-dot">●</span><span class="typing-dot" style="animation-delay:.2s">●</span><span class="typing-dot" style="animation-delay:.4s">●</span>');
+  streamBuf = '';
+  scrollChat();
+}
+
+// ── UI helpers ───────────────────────────────────────────────────────────────
+function createBubble(role, content) {
+  const chat = document.getElementById('chat-view');
+  const wrap = document.createElement('div');
+  wrap.className = `msg ${role}`;
+
+  const av = document.createElement('div');
+  av.className = 'avatar';
+  av.textContent = role === 'user' ? 'U' : 'C';
+
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  if (role === 'assistant' && content && !content.startsWith('<span')) {
+    bubble.innerHTML = marked.parse(content);
+  } else {
+    bubble.innerHTML = content;
+  }
+
+  wrap.appendChild(av); wrap.appendChild(bubble);
+  chat.appendChild(wrap);
+  scrollChat();
+  return bubble;
+}
+
+function appendError(msg) {
+  const chat = document.getElementById('chat-view');
+  const el = document.createElement('div');
+  el.style.cssText = 'color:var(--red);font-size:13px;text-align:center;padding:8px;';
+  el.textContent = '⚠ ' + msg;
+  chat.appendChild(el);
+  scrollChat();
+}
+
+function appendTerminal(line) {
+  const tv = document.getElementById('terminal-view');
+  const el = document.createElement('div');
+  el.className = 't-line';
+
+  try {
+    const ev = JSON.parse(line);
+    if (ev.type === 'system') { el.className += ' t-system'; el.textContent = `[SYSTEM] ${line}`; }
+    else if (ev.type === 'assistant') { el.className += ' t-assistant'; el.textContent = line; }
+    else if (ev.type === 'content_block_start' || ev.type === 'content_block_delta') { el.className += ' t-other'; el.textContent = line; }
+    else if (ev.type === 'result') { el.className += ' t-result'; el.textContent = `[RESULT] ${line}`; }
+    else if (ev.type === 'tool_use' || ev.type === 'tool_result') { el.className += ' t-tool'; el.textContent = `[TOOL] ${line}`; }
+    else { el.className += ' t-other'; el.textContent = line; }
+  } catch {
+    el.className += ' t-other'; el.textContent = line;
+  }
+
+  tv.appendChild(el);
+  tv.scrollTop = tv.scrollHeight;
+}
+
+function setAgentStatus(connected) {
+  document.getElementById('status-dot').className = connected ? 'connected' : '';
+  document.getElementById('status-text').textContent = connected ? 'Agent เชื่อมต่อแล้ว' : 'Agent ไม่ได้เชื่อมต่อ';
+}
+
+function setStreaming(v) {
+  isStreaming = v;
+  document.getElementById('send-btn').disabled = v;
+  document.getElementById('msg-input').placeholder = v ? 'กำลังประมวลผล...' : 'พิมพ์คำสั่ง... (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)';
+}
+
+function scrollChat() {
+  const c = document.getElementById('chat-view');
+  c.scrollTop = c.scrollHeight;
+}
+
+function switchTab(tab) {
+  const chat = document.getElementById('chat-view');
+  const term = document.getElementById('terminal-view');
+  document.getElementById('tab-chat').className = 'tab-btn' + (tab === 'chat' ? ' active' : '');
+  document.getElementById('tab-terminal').className = 'tab-btn' + (tab === 'terminal' ? ' active' : '');
+  if (tab === 'chat') { chat.style.display = ''; term.style.display = 'none'; }
+  else { chat.style.display = 'none'; term.style.display = 'block'; }
+}
+
+function renderSessionList(list) {
+  const el = document.getElementById('sessions-list');
+  el.innerHTML = '';
+  if (!list.length) {
+    el.innerHTML = '<div style="padding:12px;font-size:12px;color:var(--text2);text-align:center;">ยังไม่มี session</div>';
+    return;
+  }
+  for (const s of list) {
+    const item = document.createElement('div');
+    item.className = 'session-item' + (s.id === currentSessionId ? ' active' : '');
+    item.innerHTML = `<div class="s-title">${s.title || 'Session ' + s.id.slice(0,8)}</div>
+      <div class="s-meta">${s.messageCount} messages</div>`;
+    item.onclick = () => selectSession(s.id, s.title);
+    el.appendChild(item);
+  }
+}
+
+function selectSession(id, title) {
+  currentSessionId = id;
+  document.getElementById('session-title').textContent = title || 'Session ' + id.slice(0,8);
+  document.getElementById('chat-view').innerHTML = '';
+  // Reload messages if we have them
+  const s = sessions[id];
+  if (s?.messages) {
+    for (const m of s.messages) createBubble(m.role, m.content);
+  }
+  renderSessionList(Object.entries(sessions).map(([sid, sv]) => ({
+    id: sid, title: sv.title, messageCount: sv.messages.length
+  })));
+}
+
+// ── Input auto-resize ─────────────────────────────────────────────────────────
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 160) + 'px';
+}
+
+document.getElementById('msg-input').addEventListener('input', function() { autoResize(this); });
+document.getElementById('msg-input').addEventListener('keydown', function(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+});
+document.getElementById('new-session-btn').addEventListener('click', () => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({ type: 'new_session' }));
+  currentSessionId = null;
+  document.getElementById('chat-view').innerHTML = '';
+  document.getElementById('session-title').textContent = 'New Session';
+});
+
+// ── Boot ─────────────────────────────────────────────────────────────────────
+marked.setOptions({ breaks: true, gfm: true });
+connect();
+</script>
+</body>
+</html>
